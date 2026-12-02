@@ -23,17 +23,31 @@ async function loadAll() {
 }
 const byTitle = (a, b) => a.title.localeCompare(b.title, 'nb');
 const NEW = 'Sist lagt til', NEW_MAX = 12;
+const OPENED = 'Sist åpnet', OPENED_MAX = 12;
+
+/** Rettene som er åpnet på denne enheten, sist åpnet først. Lagres bare lokalt. */
+const opened = () => {
+  const ids = load('sist_apnet', []);
+  return (Array.isArray(ids) ? ids : []).map((id) => state.recipes.get(id)).filter(Boolean);
+};
+function remember(id) {
+  const ids = load('sist_apnet', []);
+  save('sist_apnet', [id, ...(Array.isArray(ids) ? ids : []).filter((x) => x !== id)].slice(0, OPENED_MAX));
+}
 
 function categories() {
   const m = new Map();
   state.list.forEach((r) => m.set(r.category, (m.get(r.category) || 0) + 1));
+  const seen = opened();
+  const sist = seen.length ? [{ name: OPENED, n: seen.length }] : [];
   const nye = state.nye?.length ? [{ name: NEW, n: state.nye.length }] : [];
-  return [{ name: 'Alle', n: state.list.length }, ...nye, ...[...m].map(([name, n]) => ({ name, n }))];
+  return [{ name: 'Alle', n: state.list.length }, ...sist, ...nye, ...[...m].map(([name, n]) => ({ name, n }))];
 }
 function filtered() {
   const q = state.q.trim().toLowerCase();
   const match = (r) => !q || r.title.toLowerCase().includes(q);
-  // Sist lagt til beholder sin egen rekkefølge (nyeste først)
+  // Sist åpnet og sist lagt til beholder sin egen rekkefølge (nyeste først)
+  if (state.cat === OPENED) return opened().filter(match);
   if (state.cat === NEW) return (state.nye || []).filter(match);
   return state.list
     .filter((r) => state.cat === 'Alle' || r.category === state.cat)
@@ -114,7 +128,7 @@ function viewHome(from) {
 
   const paint = (still) => {
     // Retter med bilde først – bildene skal lede an. Nummeret (Nº) følger fortsatt alfabetet.
-    const items = state.cat === NEW ? filtered() : filtered().sort((a, b) => !!b.image - !!a.image), term = state.q.trim();
+    const items = state.cat === NEW || state.cat === OPENED ? filtered() : filtered().sort((a, b) => !!b.image - !!a.image), term = state.q.trim();
     $('#label').textContent = term ? (state.cat === 'Alle' ? 'Søk i hele menyen' : `Søk i ${state.cat}`) : 'Menyen';
     $('#heading').textContent = term ? `«${term}»` : state.cat === 'Alle' ? 'Alle retter' : state.cat;
     $('#count').textContent = `${items.length} ${items.length === 1 ? 'rett' : 'retter'}`;
@@ -199,7 +213,7 @@ function linkOrText(s) {
 function viewRecipe(id, from) {
   const r = state.recipes.get(id);
   keepAwake(true);
-  state.last = id;
+  state.last = id; remember(id);
   const t = timeFacts(r), p = r.pairs || {};
   const pairs = [['drink', 'Drikke'], ['starter', 'Forrett'], ['side', 'Tilbehør'], ['dessert', 'Dessert']].filter(([k]) => p[k]?.length);
   const hasSpicy = r.ingredients.some((i) => i.spicy);
@@ -415,7 +429,7 @@ function paintStep(r, n, dir) {
 function viewCook(id, n) {
   const r = state.recipes.get(id);
   keepAwake(true);
-  state.last = id;
+  state.last = id; remember(id);
   $app.innerHTML = `
   <div class="cook">
     <header class="cook-top">
